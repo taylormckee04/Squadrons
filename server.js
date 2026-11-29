@@ -196,9 +196,9 @@ const FILL_MS = parseInt(process.env.SQ_FILL_MS || '20000', 10);    /* Stage C f
    seating in finishDraft branches on the actual group size (2 humans
    keep the legacy host+guest room, 3-4 get a Stage C seated room). */
 const MATCH_HUMANS = 4;
-const ANIMALS = ['hamster', 'fox', 'bunny', 'otter', 'beaver', 'turtle', 'raccoon', 'hedgehog']; /* race keys, game order (v179: raccoon appended last; v185: hedgehog appended last, like RACES — Hedgehog is pickable in multiplayer now) */
-const DRAFT_ANIMALS = ANIMALS.concat(['random']); /* v201 port (J201-1): the queue draft offers Random as a 9th pick (index 8); it resolves to a concrete race at finishDraft and never enters a lineup */
-const RANDOM_IDX = ANIMALS.length; /* 8 — the Random draft pick */
+const ANIMALS = ['hamster', 'fox', 'bunny', 'otter', 'beaver', 'turtle', 'raccoon', 'hedgehog', 'rat']; /* race keys, game order (v179: raccoon appended last; v185: hedgehog appended last, like RACES; v214 port: rat appended last — the Rat is pickable in multiplayer now) */
+const DRAFT_ANIMALS = ANIMALS.concat(['random']); /* v201 port (J201-1): the queue draft offers Random as a pick after the races (index 9 since the v214 port); it resolves to a concrete race at finishDraft and never enters a lineup */
+const RANDOM_IDX = ANIMALS.length; /* 9 — the Random draft pick (v214 port: was 8) */
 function isRaceKey(r) { return r === 'random' || ANIMALS.indexOf(r) >= 0; } /* v201 port: a lobby pick is valid if it is a race or Random */
 if (AUTH_DEV_MODE) console.log('[relay] *** AUTH DEV MODE: GOOGLE_CLIENT_ID not set — dev: tokens accepted ***');
 
