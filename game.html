@@ -862,7 +862,7 @@ button.chip.mpGuestAct:hover { border-color: var(--you); }
     customRoom: false, lobbySeats: null, lobbyDifficulty: null };
   /* Build identifier, stamped by work/build_lockstep.js after assembly
      (sha256 of this file with the stamp placeholder in place). */
-  var LS_BUILD_ID = '8cf17b37e6';
+  var LS_BUILD_ID = '938493cb9e';
   /* ---------------- FRONT DOOR (Stage A+B) ----------------
      Mode select lives on the main menu (menuStep0): Single Player
      goes to the existing menu flow and is NEVER gated; Multiplayer
@@ -13810,7 +13810,7 @@ button.chip.mpGuestAct:hover { border-color: var(--you); }
     requestAnimationFrame(frame);
   })(performance.now());
   var MOVE_LINES = {
-    fox: ["All spooled up!", "Speed o' heat!", "Another fine sortie!", "I can kite for days", "I am doing circles around ya"],
+    fox: ["All spooled up!", "Speed o' heat!", "Another fine sortie!", "I can kite for days", "I am doing circles around ya", "What does the fox say?"], /* v225: Taylor's line, verbatim, appended to the fox move lines */
     bunny: ["Hopping to it, blackshoe!", "All spooled up!", "Zoooom!", "Don't call me Carrots.", "Wait, where is Lenny?"],
     hamster: ["Rollin' out, nugget!", "All spooled up!", "Wheels up, zoooom!", "Stop Running", "Slow and steady"],
     otter: ["Swimmin' over, ace!", "All spooled up!", "Another fine sortie!", "Build, Build, Build.", "Less talking, more Building"],
@@ -15199,30 +15199,117 @@ button.chip.mpGuestAct:hover { border-color: var(--you); }
     if (e.key && e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey) { Aud.toggle(); syncMute(); }
   }, true);
 
-  // ---------- intro scene (about 4.4 seconds, skippable) ----------
+  // ---------- intro scene (about 6 seconds, skippable) ----------
   var introEl = $('intro'), icv = $('introCv'), ictx = icv.getContext('2d'), iw = 800, ih = 500;
-  var intro = { t: 0, last: 0, on: true, started: false, raf: 0, cue: {}, puffs: [], puffT: [0, 0, 0, 0, 0, 0, 0, 0, 0], hint: null }; /* v180: 8th puff timer for the hedgehog flyover plane; v204: 9th for the rat */
-  var IDUR = 4.4, IKEYS = ['fox', 'bunny', 'hamster', 'otter', 'beaver', 'turtle', 'raccoon', 'hedgehog', 'rat']; /* v180: hedgehog flies last (approved preview-hedgehog-v4.html); v204: the rat joins the flyover */  function introResize() {
+  var intro = { t: 0, last: 0, on: true, started: false, raf: 0, cue: {}, puffs: [], puffT: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tracers: [], flashes: [], fireT: [0, 0, 0, 0, 0], hint: null }; /* v224: tracers/flashes + one fire clock per chase pair (no hits — tracers are firing, not hits) */
+  var IDUR = 6.0, IKEYS = ['fox', 'bunny', 'hamster', 'otter', 'beaver', 'turtle', 'raccoon', 'hedgehog', 'rat', 'mole']; /* v222: all ten races fly the intro (Taylor) */
+  /* v224 chase pairs (Taylor, 2026-12-05 — Flyboys action trailer): five
+     pairs, one chaser trailing one target in the same lane; 3 pairs fly
+     left-to-right, 2 right-to-left. v223 was way too close together, so:
+     depth is spread wide (d 0.55 far .. 1.50 near), lanes are spread across
+     the sky (y 0.22 .. 0.86), and the chaser trails by 260-340 px. Each pair
+     flies a real vertical arc — arc is the mid-flight height change as a
+     fraction of screen height (negative = pull-up climb, positive = dive) —
+     and the plane pitches to match its arc, so some climb and some dive.
+     slope is the total y drift as a fraction of screen height, kept small.
+     The target weaves a little and the chaser follows with a lag, so each
+     pair reads as a chase, not a fixed formation. d = depth scale (near =
+     bigger + faster, far = smaller + slower). gap = chaser trail distance
+     in px at pS 1 (scaled by viewport pS only, not by depth). */
+  var IPAIR = [
+    { tgt: 'fox', chs: 'bunny', dir: 1, d: 1.50, dur: 2.5, y: 0.22, slope: 0.02, arc: -0.06, bank: 0.08, start: 0.15, gap: 300 },
+    { tgt: 'hamster', chs: 'otter', dir: -1, d: 0.55, dur: 3.3, y: 0.38, slope: -0.02, arc: -0.09, bank: -0.06, start: 0.35, gap: 260 },
+    { tgt: 'beaver', chs: 'turtle', dir: 1, d: 1.20, dur: 2.6, y: 0.52, slope: 0.02, arc: 0.06, bank: 0.10, start: 0.65, gap: 320 },
+    { tgt: 'raccoon', chs: 'hedgehog', dir: -1, d: 0.85, dur: 2.9, y: 0.74, slope: -0.02, arc: -0.04, bank: -0.08, start: 0.95, gap: 280 },
+    { tgt: 'rat', chs: 'mole', dir: 1, d: 1.05, dur: 2.7, y: 0.86, slope: 0.02, arc: 0.04, bank: 0.06, start: 1.25, gap: 340 }
+  ];
+  function introPairPos(pr, u) { /* position along a pair's lane at progress u (0..1); the weave is shared, so a lagged u follows it */
+    var x = pr.dir > 0 ? -200 + u * (iw + 400) : iw + 200 - u * (iw + 400); /* v225: centres travel 200 px past each edge (was 140) — more than the largest plane's half-length (~181 px at max scale), so planes fly fully out of frame before they stop being drawn */
+    var y = ih * (pr.y + pr.slope * (u - 0.5) + pr.arc * Math.sin(Math.PI * u)) + Math.sin(u * TAU * 1.5 + pr.start * 7) * 9 * pr.d;
+    return { x: x, y: y };
+  }
+  function introPairPitch(pr, u) { /* flight-path pitch at progress u (radians, nose-up negative): the analytic arc+slope derivative — dy/du = ih*(slope + arc*PI*cos(PI*u)) over the crossing distance |dx| — so a climbing plane pitches up and a diving plane pitches down, for both directions. (A sampled derivative was tried first: the small weave wobble swamped the arc at mid-flight, so the pitch sign stopped matching the climb/dive.) */
+    return Math.atan2(ih * (pr.slope + pr.arc * Math.PI * Math.cos(Math.PI * u)), iw + 400); /* v225: denominator follows the extended travel */
+  }
+  function introResize() {
     var d = Math.min(window.devicePixelRatio || 1, 2);
     iw = window.innerWidth; ih = window.innerHeight;
     icv.width = Math.round(iw * d); icv.height = Math.round(ih * d); ictx.setTransform(d, 0, 0, d, 0, 0);
   }
   function easeOutBack(u) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); }
-  function introPlane(c, x, y, s, key, team, time) {
+  /* v224: intro-only vintage BIPLANE (Taylor, 2026-12-05 — photo ref:
+     vintage yellow/orange biplanes). NOT the in-game plane sprites/models
+     — this drawing is self-contained. Two wings (upper + lower) joined by
+     interplane struts, a dark round radial-engine cowling at the nose with
+     a spinning propeller, fixed landing gear with two wheels, tail fin +
+     tailplane, glossy canopy with the pilot visible, shaded fuselage
+     (bright top, dark belly), team-coloured body with a team wingtip.
+     Nose is at +x; dir -1 flips the drawing so the nose/propeller leads
+     right-to-left. bank is the pitch angle (radians) from the flight path:
+     a climbing plane pitches nose-up, a diving plane pitches nose-down. */
+  function introPlaneBiplane(c, x, y, s, key, team, time, dir, bank) {
     var r = RACES[key];
-    c.save(); c.translate(x, y); c.scale(s, s);
-    c.fillStyle = TEAMC[team]; c.beginPath(); c.moveTo(-34, -4); c.lineTo(-50, -24); c.lineTo(-22, -6); c.closePath(); c.fill();
-    c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(2, 12, 30, 5, 0, 0, TAU); c.fill();
-    c.fillStyle = r.body; c.strokeStyle = 'rgba(28,50,71,0.55)'; c.lineWidth = 2;
-    c.beginPath(); c.ellipse(0, 0, 40, 15, 0, 0, TAU); c.fill(); c.stroke();
-    c.fillStyle = TEAMC[team]; c.beginPath(); c.arc(37, 0, 8, 0, TAU); c.fill();
-    c.strokeStyle = '#8a6a43'; c.lineWidth = 2.5;
-    c.beginPath(); c.moveTo(-16, -36); c.lineTo(-14, 10); c.moveTo(16, -36); c.lineTo(14, 10); c.stroke();
-    c.fillStyle = '#ffffff'; c.strokeStyle = 'rgba(28,50,71,0.45)'; c.lineWidth = 1.5;
-    c.beginPath(); c.ellipse(0, -37, 36, 5, 0, 0, TAU); c.fill(); c.stroke();
-    drawPilot(c, key, -2, -20, 8.5, TEAMC[team]);
-    var ph = Math.sin(time * 45) * 15;
-    c.strokeStyle = 'rgba(40,55,70,0.75)'; c.lineWidth = 3; c.beginPath(); c.moveTo(46, -ph); c.lineTo(46, ph); c.stroke();
+    /* soft shadow / depth cue, unrotated, below the plane */
+    c.save(); c.translate(x - 4 * s, y + 34 * s); c.scale(s, s);
+    c.fillStyle = 'rgba(28,50,71,0.16)'; c.beginPath(); c.ellipse(0, 0, 46, 9, 0, 0, TAU); c.fill();
+    c.fillStyle = 'rgba(28,50,71,0.10)'; c.beginPath(); c.ellipse(0, 0, 36, 6, 0, 0, TAU); c.fill(); c.restore();
+    c.save(); c.translate(x, y); c.rotate(bank || 0); c.scale((dir || 1) * s, s);
+    /* far (upper) wing — long, bright on top, with rib lines */
+    var uw = c.createLinearGradient(0, -46, 0, -24);
+    uw.addColorStop(0, '#ffffff'); uw.addColorStop(0.35, r.body); uw.addColorStop(1, 'rgba(20,20,30,0.35)');
+    c.fillStyle = uw; c.strokeStyle = 'rgba(28,50,71,0.5)'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(-50, -30); c.quadraticCurveTo(0, -40, 44, -29); c.lineTo(44, -24); c.quadraticCurveTo(0, -33, -50, -25); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(28,50,71,0.22)'; c.lineWidth = 1;
+    for (var rib = -38; rib <= 34; rib += 12) { c.beginPath(); c.moveTo(rib, -38); c.lineTo(rib, -26); c.stroke(); }
+    /* near (lower) wing — below the fuselage, shaded, team wingtip */
+    var lw = c.createLinearGradient(0, 8, 0, 24);
+    lw.addColorStop(0, r.body); lw.addColorStop(1, 'rgba(15,15,25,0.5)');
+    c.fillStyle = lw; c.strokeStyle = 'rgba(28,50,71,0.5)'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(-44, 10); c.quadraticCurveTo(0, 4, 40, 11); c.lineTo(40, 17); c.quadraticCurveTo(0, 11, -44, 16); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = TEAMC[team]; c.beginPath(); c.moveTo(34, 11); c.lineTo(40, 11); c.lineTo(40, 17); c.lineTo(34, 17); c.closePath(); c.fill();
+    c.fillStyle = TEAMC[team]; c.beginPath(); c.moveTo(-50, -30); c.lineTo(-44, -30); c.lineTo(-44, -25); c.lineTo(-50, -25); c.closePath(); c.fill();
+    /* interplane struts — two N-struts joining the wings, plus cabane struts */
+    c.strokeStyle = 'rgba(40,40,50,0.75)'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(-28, -26); c.lineTo(-24, 10); c.moveTo(18, -26); c.lineTo(22, 10); c.stroke();
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(-6, -26); c.lineTo(-2, -8); c.moveTo(10, -26); c.lineTo(6, -8); c.stroke();
+    /* tail fin (team-coloured tip) + tailplane */
+    c.fillStyle = r.body; c.beginPath(); c.moveTo(-34, -6); c.lineTo(-48, -28); c.lineTo(-38, -29); c.lineTo(-26, -7); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = TEAMC[team]; c.beginPath(); c.moveTo(-44, -22); c.lineTo(-48, -28); c.lineTo(-38, -29); c.lineTo(-35, -23); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(20,20,30,0.3)'; c.beginPath(); c.moveTo(-36, 2); c.lineTo(-54, 8); c.lineTo(-48, 11); c.lineTo(-30, 5); c.closePath(); c.fill();
+    /* fuselage: shaded cylinder — bright top, body colour, dark belly */
+    var fg = c.createLinearGradient(0, -13, 0, 12);
+    fg.addColorStop(0, '#ffffff'); fg.addColorStop(0.35, r.body); fg.addColorStop(1, 'rgba(15,15,25,0.55)');
+    c.fillStyle = fg; c.strokeStyle = 'rgba(28,50,71,0.55)'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(-44, -4); c.quadraticCurveTo(6, -16, 42, -3); c.quadraticCurveTo(47, 0, 42, 3); c.quadraticCurveTo(6, 14, -44, 5); c.quadraticCurveTo(-49, 0, -44, -4); c.closePath(); c.fill(); c.stroke();
+    /* top highlight + belly shade + panel line */
+    c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.ellipse(0, -7, 30, 4, -0.05, 0, TAU); c.fill();
+    c.fillStyle = 'rgba(15,15,25,0.18)'; c.beginPath(); c.ellipse(0, 8, 32, 4.5, 0.03, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(28,50,71,0.25)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-32, -2); c.lineTo(28, -3); c.stroke();
+    /* fixed landing gear — two splayed legs and two wheels */
+    c.strokeStyle = 'rgba(40,40,50,0.8)'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(-2, 10); c.lineTo(-8, 30); c.moveTo(16, 10); c.lineTo(24, 30); c.moveTo(-8, 30); c.lineTo(24, 30); c.stroke();
+    c.fillStyle = '#22222c'; c.beginPath(); c.arc(-8, 32, 6.5, 0, TAU); c.fill(); c.beginPath(); c.arc(24, 32, 6.5, 0, TAU); c.fill();
+    c.fillStyle = '#d8d8e0'; c.beginPath(); c.arc(-8, 32, 2.5, 0, TAU); c.fill(); c.beginPath(); c.arc(24, 32, 2.5, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(28,50,71,0.5)'; c.lineWidth = 1.5;
+    c.beginPath(); c.arc(-8, 32, 6.5, 0, TAU); c.stroke(); c.beginPath(); c.arc(24, 32, 6.5, 0, TAU); c.stroke();
+    /* canopy: glossy bubble with the pilot inside */
+    var cg = c.createLinearGradient(0, -18, 0, -4);
+    cg.addColorStop(0, 'rgba(255,255,255,0.95)'); cg.addColorStop(0.5, 'rgba(190,225,245,0.9)'); cg.addColorStop(1, 'rgba(120,170,205,0.9)');
+    c.fillStyle = cg; c.strokeStyle = 'rgba(28,50,71,0.5)'; c.lineWidth = 1.5;
+    c.beginPath(); c.ellipse(8, -11, 13, 7, -0.1, 0, TAU); c.fill(); c.stroke();
+    drawPilot(c, key, 8, -10, 5.5, TEAMC[team]);
+    /* radial-engine cowling — dark round nose with cylinder bumps — + spinner */
+    c.fillStyle = '#2a2a33'; c.beginPath(); c.arc(46, 0, 11, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(28,50,71,0.6)'; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = '#3d3d48';
+    for (var cy = 0; cy < 8; cy++) { var ca = cy * Math.PI / 4; c.beginPath(); c.arc(46 + Math.cos(ca) * 7.5, Math.sin(ca) * 7.5, 2.6, 0, TAU); c.fill(); }
+    c.fillStyle = TEAMC[team]; c.beginPath(); c.arc(46, 0, 3.5, 0, TAU); c.fill();
+    /* spinning propeller — blur disc + two blades, ahead of the cowling */
+    var pa = time * 45, pc = Math.cos(pa) * 19, ps = Math.sin(pa) * 19;
+    c.fillStyle = 'rgba(40,55,70,0.14)'; c.beginPath(); c.ellipse(50, 0, 3.5, 20, 0, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(40,55,70,0.8)'; c.lineWidth = 3; c.beginPath(); c.moveTo(50 - pc, -ps); c.lineTo(50 + pc, ps); c.stroke();
+    c.strokeStyle = 'rgba(40,55,70,0.35)'; c.lineWidth = 2; c.beginPath(); c.moveTo(50 + ps, -pc); c.lineTo(50 - ps, pc); c.stroke();
     c.restore();
   }
   function introCloud(c, x, y, r, a) {
@@ -15287,35 +15374,83 @@ button.chip.mpGuestAct:hover { border-color: var(--you); }
     sg.addColorStop(0, 'rgba(255,248,200,0.95)'); sg.addColorStop(0.3, 'rgba(255,240,170,0.55)'); sg.addColorStop(1, 'rgba(255,240,170,0)');
     c.fillStyle = sg; c.fillRect(0, 0, iw, ih);
     for (i = 0; i < 9; i++) introCloud(c, ((i * 337 + t * (22 + i * 7)) % (iw + 400)) - 200, ih * (0.1 + (i * 0.097) % 0.8), 40 + (i * 13) % 40, 0.55 + (i % 3) * 0.12);
-    // the eight pilots fly across in a staggered line, leaving puffs
+    // v224: five chase pairs cross in both directions at mixed depths — foreground and background well separated
     var pS = clamp(iw / 800, 0.7, 1.4);
-    for (i = 0; i < IKEYS.length; i++) { /* v180: eight planes now (v167: was i < 6 — seven) */
-      var u = (t - (0.15 + i * 0.14)) / 1.5;
-      if (u > 0 && u < 1) {
-        var px0 = -110 + u * (iw + 260), py0 = ih * (0.15 + i * 0.085) + Math.sin(t * 5 + i) * 8;
-        intro.puffT[i] -= dt;
-        if (intro.puffT[i] <= 0) { intro.puffT[i] = 0.04; intro.puffs.push({ x: px0 - 55 * pS, y: py0 + 4, t: 0 }); }
-        introPlane(c, px0, py0, 1.25 * pS, IKEYS[i], i % 4, t);
+    var pOrder = IPAIR.map(function (pr, ix) { return ix; }).sort(function (a, b) { return IPAIR[a].d - IPAIR[b].d; }); /* far pairs drawn first, near pairs on top */
+    for (var po = 0; po < pOrder.length; po++) {
+      var pi = pOrder[po], pr = IPAIR[pi];
+      /* v225: target and chaser fly INDEPENDENTLY — each is drawn while its
+         own progress is in (0,1), so the chaser keeps flying out of frame
+         after its target has left instead of vanishing with it (v224 bug:
+         the loop was gated on the target's u, so the chaser popped out of
+         existence 260-340 px inside the frame while still fully on screen). */
+      var uT = (t - pr.start) / pr.dur;
+      var gapF = (pr.gap * pS) / (iw + 400); /* trail distance as a fraction of the crossing (v224: gap in screen px, scaled by viewport pS only — not by depth, so the 260-340 px gap reads at every depth; v225: denominator follows the extended travel) */
+      var uC = uT - gapF;
+      var tp = null, cp = null;
+      if (uT > 0 && uT < 1) {
+        tp = introPairPos(pr, uT);
+        var pitchT = introPairPitch(pr, uT) + pr.bank * 0.5; /* v224: the plane pitches to match its climb/dive arc */
+        intro.puffT[pi * 2] -= dt;
+        if (intro.puffT[pi * 2] <= 0) { intro.puffT[pi * 2] = 0.04; intro.puffs.push({ x: tp.x - pr.dir * 55 * pS * pr.d, y: tp.y + 4 * pr.d, t: 0, d: pr.d }); }
+        introPlaneBiplane(c, tp.x, tp.y, 1.25 * pS * pr.d, pr.tgt, (pi * 2) % 4, t, pr.dir, pitchT);
+      }
+      if (uC > 0 && uC < 1) {
+        cp = introPairPos(pr, uC);
+        var pitchC = introPairPitch(pr, uC) + pr.bank * 0.5;
+        intro.puffT[pi * 2 + 1] -= dt;
+        if (intro.puffT[pi * 2 + 1] <= 0) { intro.puffT[pi * 2 + 1] = 0.04; intro.puffs.push({ x: cp.x - pr.dir * 55 * pS * pr.d, y: cp.y + 4 * pr.d, t: 0, d: pr.d }); }
+        introPlaneBiplane(c, cp.x, cp.y, 1.25 * pS * pr.d, pr.chs, (pi * 2 + 1) % 4, t, pr.dir, pitchC);
+        /* v224: the chaser fires in two bursts per crossing — tracers from its nose toward the target, with a muzzle flash. The tracers are aimed to MISS (a fixed per-pair offset, so the burst reads as firing, not as a hit) and they fizzle out before reaching the target: no hit flash, no kill. v225: only while both planes are on screen. */
+        if (tp && ((uT > 0.28 && uT < 0.42) || (uT > 0.60 && uT < 0.74))) {
+          intro.fireT[pi] -= dt;
+          if (intro.fireT[pi] <= 0) {
+            intro.fireT[pi] = 0.07;
+            var nx = cp.x + pr.dir * 56 * pS * pr.d, ny = cp.y - 2 * pS * pr.d;
+            var miss = (pi % 2 ? -1 : 1) * 26 * pS * pr.d; /* v224: deterministic miss offset — tracers pass beside the target */
+            intro.tracers.push({ x0: nx, y0: ny, x1: tp.x - pr.dir * 10 * pS * pr.d, y1: tp.y + miss, t: 0, life: 0.13 });
+            intro.flashes.push({ x: nx, y: ny, t: 0, life: 0.06 });
+          }
+        }
       }
     }
     for (i = intro.puffs.length - 1; i >= 0; i--) {
       var q = intro.puffs[i]; q.t += dt;
       if (q.t > 0.8) { intro.puffs.splice(i, 1); continue; }
-      var k = q.t / 0.8; c.fillStyle = 'rgba(255,255,255,' + (0.8 * (1 - k)) + ')'; c.beginPath(); c.arc(q.x, q.y - k * 10, (6 + k * 12) * pS, 0, TAU); c.fill();
+      var k = q.t / 0.8; c.fillStyle = 'rgba(255,255,255,' + (0.8 * (1 - k)) + ')'; c.beginPath(); c.arc(q.x, q.y - k * 10, (6 + k * 12) * pS * (q.d || 1), 0, TAU); c.fill(); /* v222: puff size matches its plane's depth */
     }
-    // logo, subtitle and pilot row pop in after the flyover
+    /* v224: tracers fly toward the target and fizzle out short of it — no spark, no hit; muzzle flashes pop at the chaser's nose */
+    for (var ti = intro.tracers.length - 1; ti >= 0; ti--) {
+      var tr = intro.tracers[ti]; tr.t += dt;
+      if (tr.t >= tr.life) { intro.tracers.splice(ti, 1); continue; }
+      var tk = (tr.t / tr.life) * 0.8, hx = tr.x0 + (tr.x1 - tr.x0) * tk, hy = tr.y0 + (tr.y1 - tr.y0) * tk;
+      var tx0 = tr.x0 + (tr.x1 - tr.x0) * Math.max(0, tk - 0.4), ty0 = tr.y0 + (tr.y1 - tr.y0) * Math.max(0, tk - 0.4);
+      c.strokeStyle = 'rgba(255,180,60,0.9)'; c.lineWidth = 3; c.beginPath(); c.moveTo(tx0, ty0); c.lineTo(hx, hy); c.stroke();
+      c.strokeStyle = 'rgba(255,240,180,0.95)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(tx0, ty0); c.lineTo(hx, hy); c.stroke();
+    }
+    for (var fi = intro.flashes.length - 1; fi >= 0; fi--) {
+      var fl2 = intro.flashes[fi]; fl2.t += dt;
+      if (fl2.t >= fl2.life) { intro.flashes.splice(fi, 1); continue; }
+      var fa = 1 - fl2.t / fl2.life;
+      c.fillStyle = 'rgba(255,220,120,' + fa + ')'; c.beginPath(); c.arc(fl2.x, fl2.y, 7 * fa + 2, 0, TAU); c.fill();
+    }
+    // logo, subtitle and pilot row pop in after the flyover (v224: timing unchanged from v223)
     var S = Math.min(iw * 0.12, ih * 0.17, 110), cy = ih * 0.5;
-    introLogoLine(c, 'SQUADRONS', cy + S * 0.35, S, 1.5, '#ffd84a', t); // v86: renamed from CLOUD / SQUADRON
-    var su = clamp((t - 2.5) / 0.4, 0, 1);
+    introLogoLine(c, 'SQUADRONS', cy + S * 0.35, S, 3.4, '#ffd84a', t); // v86: renamed from CLOUD / SQUADRON
+    var su = clamp((t - 4.2) / 0.4, 0, 1);
     if (su > 0) {
       c.globalAlpha = su; c.fillStyle = '#1c3247'; c.textAlign = 'center'; c.font = '600 ' + Math.round(S * 0.3) + 'px "Fredoka", system-ui, sans-serif';
       c.fillText('Claim the clouds!', iw / 2, cy + S * 1.5); c.globalAlpha = 1;
     }
-    var sp = Math.min(iw * 0.13, S * 1.5), R = S * 0.3;
-    for (i = 0; i < IKEYS.length; i++) { /* v180: eight portraits now (v167: was i < 6 — seven) */
-      var pu = clamp((t - (2.0 + i * 0.12)) / 0.4, 0, 1);
+    /* v222: ten portraits — one row when it fits, two staggered rows of
+       five on narrow screens so nothing clips at phone widths */
+    var perRow = iw < 640 ? 5 : IKEYS.length;
+    var sp = Math.min(S * 1.5, iw * 0.9 / perRow), R = Math.min(S * 0.3, sp * 0.42);
+    for (i = 0; i < IKEYS.length; i++) {
+      var pu = clamp((t - (4.15 + i * 0.10)) / 0.4, 0, 1);
       if (pu > 0) {
-        var sc2 = easeOutBack(pu), bx = iw / 2 + (i - (IKEYS.length - 1) / 2) * sp, by = cy + S * 2.2 + Math.sin(t * 6 + i) * 3 * pu;
+        var row = Math.floor(i / perRow), col = i % perRow, rowN = Math.min(perRow, IKEYS.length - row * perRow);
+        var sc2 = easeOutBack(pu), bx = iw / 2 + (col - (rowN - 1) / 2) * sp, by = cy + S * 2.05 + row * sp * 0.95 + Math.sin(t * 6 + i) * 3 * pu;
         c.save(); c.translate(bx, by); c.scale(sc2, sc2);
         c.fillStyle = RACES[IKEYS[i]].body; c.beginPath(); c.arc(0, 0, R * 1.4, 0, TAU); c.fill();
         c.strokeStyle = '#ffffff'; c.lineWidth = 3; c.stroke();
@@ -15323,16 +15458,16 @@ button.chip.mpGuestAct:hover { border-color: var(--you); }
         c.restore();
       }
     }
-    if (t > 3.85) { c.fillStyle = 'rgba(230,239,246,' + clamp((t - 3.85) / 0.55, 0, 1) + ')'; c.fillRect(0, 0, iw, ih); }
+    if (t > 5.45) { c.fillStyle = 'rgba(230,239,246,' + clamp((t - 5.45) / 0.55, 0, 1) + ')'; c.fillRect(0, 0, iw, ih); }
     // sound cues (only play if the browser has allowed audio)
     // v99: do not mark whoosh/propeller as played while audio is locked, so
     // the first unlock during the intro replays them once on the next frame.
     // Later cues (boing/ta/select) are unchanged and are not replayed if missed.
     if (t > 0.15 && !intro.cue.w && !Aud.locked()) { intro.cue.w = 1; Aud.ui('whoosh'); }
     if (t > 0.15 && !intro.cue.pr && !Aud.locked()) { intro.cue.pr = 1; Aud.ui('propeller'); } // v86: propeller under the flyover
-    if (t > 1.5 && !intro.cue.b) { intro.cue.b = 1; Aud.ui('boing'); }
-    if (t > 1.65 && !intro.cue.h) { intro.cue.h = 1; Aud.ui('ta'); }
-    for (i = 0; i < IKEYS.length; i++) if (t > 2.0 + i * 0.12 && !intro.cue['p' + i]) { intro.cue['p' + i] = 1; Aud.ui('select'); } /* v180: the 8th portrait gets its cue (v167: was i < 6 — the 7th) */
+    if (t > 3.4 && !intro.cue.b) { intro.cue.b = 1; Aud.ui('boing'); }
+    if (t > 3.55 && !intro.cue.h) { intro.cue.h = 1; Aud.ui('ta'); }
+    for (i = 0; i < IKEYS.length; i++) if (t > 4.15 + i * 0.10 && !intro.cue['p' + i]) { intro.cue['p' + i] = 1; Aud.ui('select'); } /* v224: all ten portraits get a select cue; the last lands at 5.05 s, before the 5.45 s fade */
     var needHint = Aud.locked() && !Aud.isMuted();
     if (needHint !== intro.hint) { intro.hint = needHint; $('soundHint').hidden = !needHint; }
     if (t >= IDUR) introEnd(); else intro.raf = requestAnimationFrame(introFrame);
@@ -15341,8 +15476,6 @@ button.chip.mpGuestAct:hover { border-color: var(--you); }
   $('skipIntro').addEventListener('click', introEnd);
   $('startIntroBtn').addEventListener('click', introStart);
   window.addEventListener('keydown', introKey, true);
-  // v100: gated — no autoplay. intro.t stays 0, no intro RAF, no music,
-  // no intro cues until introStart() runs from the start button/keys.
 
   // ---------- sizing + loop ----------
   function resize() {
