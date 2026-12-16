@@ -196,7 +196,7 @@ const FILL_MS = parseInt(process.env.SQ_FILL_MS || '20000', 10);    /* Stage C f
    seating in finishDraft branches on the actual group size (2 humans
    keep the legacy host+guest room, 3-4 get a Stage C seated room). */
 const MATCH_HUMANS = 4;
-const ANIMALS = ['hamster', 'fox', 'bunny', 'otter', 'beaver', 'turtle', 'raccoon', 'hedgehog', 'rat', 'mole']; /* race keys, game order (v179: raccoon appended last; v185: hedgehog appended last, like RACES; v214 port: rat appended last; v221 port: mole appended last — the Mole is pickable in multiplayer now) */
+const ANIMALS = ['hamster', 'fox', 'bunny', 'otter', 'beaver', 'turtle', 'raccoon', 'hedgehog', 'skunk', 'mole', 'owl']; /* v272 port: 'rat' renamed 'skunk' in its slot (SP v250), 'owl' appended as the 11th race (SP v254) — DRAFT_ANIMALS/RANDOM_IDX derive from ANIMALS.length, so Random is now index 11 */ /* race keys, game order (v179: raccoon appended last; v185: hedgehog appended last, like RACES; v214 port: rat appended last; v221 port: mole appended last — the Mole is pickable in multiplayer now) */
 const DRAFT_ANIMALS = ANIMALS.concat(['random']); /* v201 port (J201-1): the queue draft offers Random as a pick after the races (index 10 since the v221 port); it resolves to a concrete race at finishDraft and never enters a lineup */
 const RANDOM_IDX = ANIMALS.length; /* 10 — the Random draft pick (v221 port: was 9) */
 function isRaceKey(r) { return r === 'random' || ANIMALS.indexOf(r) >= 0; } /* v201 port: a lobby pick is valid if it is a race or Random */
